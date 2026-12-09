@@ -1,0 +1,129 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+
+const root = process.cwd();
+const source = "https://fishingstoreth.com/products.json?limit=250";
+const publicDir = path.join(root, "public", "products", "bettokpla");
+const outputFile = path.join(root, "lib", "products.ts");
+
+const categoryRules = [
+  { key: "rods", label: "คันเบ็ด", matches: ["คันเบ็ด", "rod", "คันตี", "คันสปิน", "คันเบท", "จิ๊กกิ้ง"] },
+  { key: "reels", label: "รอกตกปลา", matches: ["รอก", "reel", "spinning", "baitcasting"] },
+  { key: "lines", label: "สายตกปลา", matches: ["สาย", "line", "braid", "pe ", "ฟลูออโร"] },
+  { key: "lures", label: "เหยื่อ", matches: ["เหยื่อ", "lure", "ปลั๊ก", "จิ๊ก", "egi", "สปินเนอร์"] },
+  { key: "hooks", label: "ตะขอและชุดปลายสาย", matches: ["ตะขอ", "hook", "assist", "สแน็ป", "ลูกหมุน"] },
+  { key: "accessories", label: "อุปกรณ์เสริม", matches: ["กล่อง", "คีม", "อุปกรณ์", "กระเป๋า", "เครื่องมือ", "case", "pliers", "tool"] },
+];
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function stripHtml(html = "") {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getCategory(product) {
+  const haystack = `${product.title} ${product.product_type} ${(product.tags || []).join(" ")}`.toLowerCase();
+  const found = categoryRules.find((rule) => rule.matches.some((match) => haystack.includes(match)));
+  return found || categoryRules[5];
+}
+
+function practicalNote(product, category) {
+  const text = stripHtml(product.body_html || "");
+  if (text.length > 0) return text.slice(0, 170).replace(/[.!?].*$/, (sentence) => sentence);
+  const notes = {
+    rods: "เลือกความยาวและเวทให้เข้ากับเหยื่อ จุดตก และปลาที่ตั้งใจหา",
+    reels: "เช็กขนาดรอกและอัตราทดให้เข้ากับคันและจังหวะการเก็บสาย",
+    lines: "เลือกแรงดึงและขนาดสายตามหมายตกกับชนิดของปลา",
+    lures: "เหยื่อสำหรับปรับจังหวะและชั้นน้ำตามสภาพหมาย",
+    hooks: "อุปกรณ์ปลายสายสำหรับจัดชุดให้พร้อมใช้งาน",
+    accessories: "เครื่องมือเล็ก ๆ ที่ช่วยให้เตรียมและแก้ชุดตกปลาได้ไวขึ้น",
+  };
+  return notes[category.key];
+}
+
+function escapeString(value) {
+  return value.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+}
+
+async function download(url, destination) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Image ${response.status}: ${url}`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  await fs.writeFile(destination, buffer);
+}
+
+async function mapWithConcurrency(items, limit, mapper) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor++;
+      results[index] = await mapper(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: limit }, worker));
+  return results;
+}
+
+await fs.mkdir(publicDir, { recursive: true });
+const response = await fetch(source);
+if (!response.ok) throw new Error(`Catalog ${response.status}`);
+const payload = await response.json();
+const products = payload.products
+  .filter((product) => product.images?.[0]?.src && product.variants?.[0]?.price)
+  .filter((product) => !/ชุดคอม|computer set|ประกอบคอม/i.test(product.title))
+  .slice(0, 78);
+
+if (products.length < 50) throw new Error(`Expected at least 50 products, got ${products.length}`);
+
+const prepared = await mapWithConcurrency(products, 6, async (product, index) => {
+  const category = getCategory(product);
+  const fileName = `bettokpla-${String(index + 1).padStart(3, "0")}.jpg`;
+  const filePath = path.join(publicDir, fileName);
+  try {
+    await download(product.images[0].src, filePath);
+  } catch (error) {
+    console.warn(`Skip image for ${product.title}: ${error.message}`);
+    return null;
+  }
+  await sleep(15);
+  const variant = product.variants[0];
+  const price = Number.parseFloat(variant.price);
+  return {
+    id: `bettokpla-${product.id}`,
+    name: product.title,
+    category: category.key,
+    categoryLabel: category.label,
+    price,
+    image: `/products/bettokpla/${fileName}`,
+    description: practicalNote(product, category),
+    specs: [
+      product.product_type || category.label,
+      variant.title !== "Default Title" ? variant.title : "พร้อมเลือกหลายแบบ",
+      product.vendor ? `แหล่งผลิต: ${product.vendor}` : "อุปกรณ์ตกปลา",
+    ],
+    sourcePage: `https://fishingstoreth.com/products/${product.handle}`,
+  };
+});
+
+const validProducts = prepared.filter(Boolean);
+if (validProducts.length < 50) throw new Error(`Only ${validProducts.length} images downloaded`);
+
+const sourceNote = "ข้อมูลสินค้าและราคาสำหรับเดโมเรียบเรียงจากแคตตาล็อกออนไลน์ Fishing Store Thailand";
+const output = `// Generated by scripts/prepare-catalog.mjs\n// ${sourceNote}\n\nexport type ProductCategory = "rods" | "reels" | "lines" | "lures" | "hooks" | "accessories";\n\nexport type Product = {\n  id: string;\n  name: string;\n  category: ProductCategory;\n  categoryLabel: string;\n  price: number;\n  image: string;\n  description: string;\n  specs: string[];\n  sourcePage: string;\n};\n\nexport const products: Product[] = [\n${validProducts
+  .map(
+    (product) => `  {\n    id: "${escapeString(product.id)}",\n    name: \`${escapeString(product.name)}\`,\n    category: "${product.category}",\n    categoryLabel: "${escapeString(product.categoryLabel)}",\n    price: ${product.price},\n    image: "${product.image}",\n    description: \`${escapeString(product.description)}\`,\n    specs: [${product.specs.map((spec) => `\`${escapeString(spec)}\``).join(", ")}],\n    sourcePage: "${product.sourcePage}",\n  },`,
+  )
+  .join("\n")}\n];\n`;
+
+await fs.writeFile(outputFile, output);
+console.log(`Prepared ${validProducts.length} products with local images.`);
