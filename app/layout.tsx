@@ -13,13 +13,13 @@ export const metadata: Metadata = {
     siteName: site.englishName,
     locale: "th_TH",
     type: "website",
-    images: [{ url: "/og-bettokpla.svg", width: 1200, height: 630, alt: site.name }],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: site.name }],
   },
   twitter: {
     card: "summary_large_image",
     title: site.name,
     description: site.description,
-    images: ["/og-bettokpla.svg"],
+    images: ["/og-image.png"],
   },
   robots: { index: true, follow: true },
 };
