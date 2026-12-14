@@ -129,6 +129,7 @@ export function Bettokpla() {
   const [activeFilter, setActiveFilter] = useState<"all" | ProductCategory>("all");
   const [query, setQuery] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const visibleProducts = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -156,13 +157,24 @@ export function Bettokpla() {
             <small>FISHING EQUIPMENT</small>
           </span>
         </a>
-        <nav className="site-nav" aria-label="เมนูหลัก">
-          <a href="#catalog">แคตตาล็อก</a>
-          <a href="#about">ร้านของเรา</a>
+        <nav className={`site-nav ${mobileMenuOpen ? "site-nav--open" : ""}`} id="site-nav" aria-label="เมนูหลัก">
+          <a href="#catalog" onClick={() => setMobileMenuOpen(false)}>แคตตาล็อก</a>
+          <a href="#about" onClick={() => setMobileMenuOpen(false)}>ร้านของเรา</a>
           <a className="header-contact" href={`tel:${site.phone}`}>
             {site.phone}
           </a>
         </nav>
+        <button
+          className="mobile-menu-toggle"
+          type="button"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="site-nav"
+          aria-label={mobileMenuOpen ? "ปิดเมนู" : "เปิดเมนู"}
+          onClick={() => setMobileMenuOpen((open) => !open)}
+        >
+          <span className="mobile-menu-icon" aria-hidden="true"><span /><span /></span>
+          <span>{mobileMenuOpen ? "ปิดเมนู" : "เมนู"}</span>
+        </button>
       </header>
 
       <section className="hero-section" aria-labelledby="hero-title">
